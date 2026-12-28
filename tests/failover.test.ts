@@ -15,6 +15,7 @@ describe("isLimitNotice", () => {
       "You've reached your Fable limit.",
       "You've hit your Fable limit · resets Nov 3, 1am",
       "Claude AI usage limit reached|1791754200",
+      "You've hit your 5-hour limit · resets 7:10pm (Europe/Lisbon)",
     ]) {
       assert.ok(isLimitNotice(text), text);
     }
@@ -185,6 +186,18 @@ describe("Failover", () => {
     assert.equal(await activeId(s), "spare");
     assert.deepEqual(sent, []);
     assert.equal(rows.length, 1);
+  });
+
+  it("switches the default account for a claude-review chat whose timeline is gone", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const { s, failover } = await setup({ "at-m@x.io": { five: 100, week: 40 }, "at-s@x.io": { five: 10, week: 10 } });
+    const gone = async () => {
+      throw new Error("agent is archived");
+    };
+    const paseo = { agents: { ref: () => ({ timeline: { refetch: gone, append: gone }, send: gone }) } };
+    const error = { message: "You've hit your 5-hour limit · resets 7:10pm (Europe/Lisbon)" };
+    await failover.onTurnEnded({ ...turn("a1", "claude-review"), outcome: { kind: "failed", error } }, paseo as never);
+    assert.equal(await activeId(s), "spare");
   });
 
   it("uses the configured continue prompt", async () => {

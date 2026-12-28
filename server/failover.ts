@@ -55,21 +55,30 @@ export class Failover {
     event: { agent: { id: string; provider: string; workspaceId: string | null }; outcome: Outcome },
     paseo: PaseoApi,
   ): Promise<void> {
-    if (event.agent.provider !== "claude") return;
+    const { provider } = event.agent;
+    if (provider !== "claude" && provider !== "claude-review") return;
     const prefs = await this.#preferences();
     if (!prefs.autoSwitch) return;
     const agent = paseo.agents.ref(event.agent.id);
-    const page = await agent.timeline.refetch({ direction: "tail", limit: 8 });
-    if (
-      !hitLimit(
-        event.outcome,
-        page.entries.map((entry: { item: unknown }) => entry.item as Item),
-      )
-    )
-      return;
+    // The job runner archives a failed agent at once, so its timeline may no longer answer. A failed
+    // turn that carries the notice is decided without it.
+    let items: Item[] = [];
+    if (!hitLimit(event.outcome, items)) {
+      try {
+        const page = await agent.timeline.refetch({ direction: "tail", limit: 8 });
+        items = page.entries.map((entry: { item: unknown }) => entry.item as Item);
+      } catch (error) {
+        console.error(`could not read the timeline of agent ${event.agent.id}:`, error);
+      }
+      if (!hitLimit(event.outcome, items)) return;
+    }
 
-    const project = await this.#projectOf(event.agent.workspaceId, paseo);
-    const scope = await this.#service.scopeOfAgent(event.agent.id, event.agent.workspaceId, project);
+    // claude-review chats never open through a workspace link: they are on the default login.
+    let scope: string | null = null;
+    if (provider === "claude") {
+      const project = await this.#projectOf(event.agent.workspaceId, paseo);
+      scope = await this.#service.scopeOfAgent(event.agent.id, event.agent.workspaceId, project);
+    }
     const decision = await this.#switchAfterLimit(scope, !prefs.returnToPriority);
     const now = Date.now();
     const recently = this.#resumedAt.get(event.agent.id);
@@ -82,16 +91,25 @@ export class Failover {
       reason: "limit",
       nextReset: decision.nextReset,
     };
-    await agent.timeline.append({
-      type: "plugin",
-      id: `account-switch-${now}`,
-      kind: switchRow.kind,
-      version: switchRow.version,
-      data: row,
-    });
+    try {
+      await agent.timeline.append({
+        type: "plugin",
+        id: `account-switch-${now}`,
+        kind: switchRow.kind,
+        version: switchRow.version,
+        data: row,
+      });
+    } catch (error) {
+      console.error(`could not note the switch on agent ${event.agent.id}:`, error);
+    }
     if (!resume) return;
     this.#resumedAt.set(event.agent.id, now);
-    await agent.send(prefs.continuePrompt);
+    try {
+      await agent.send(prefs.continuePrompt);
+    } catch (error) {
+      console.error(`could not resume agent ${event.agent.id}:`, error);
+      return;
+    }
     if (decision.to !== null) this.#service.noteResumed(decision.to, 1);
   }
 

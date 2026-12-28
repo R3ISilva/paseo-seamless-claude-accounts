@@ -1,3 +1,28 @@
+## This is the jobs daemon variant
+
+This copy of Seamless Claude Accounts is for a second, background Paseo daemon that runs jobs. The
+original plugin keeps running in your main daemon. The two never share state or logins.
+
+How it differs:
+
+- The plugin id is `jobs-claude-accounts` and the name is `Jobs Claude Accounts`. Use this id in
+  `paseo plugin` commands, not the one written further down.
+- It also switches accounts when a `claude-review` agent hits its limit, even if the job runner has
+  already archived that agent. These agents stay on the default login (`CLAUDE_CONFIG_DIR`).
+- Accounts, state and the usage cache live under `SEAMLESS_CLAUDE_HOME`, not your home folder.
+  Read every `~` path below this way, except `~/.claude`.
+
+Set both variables for the background daemon. The plugin does not start without them.
+
+| Variable               | What it is                                                | Not allowed      |
+| ---------------------- | --------------------------------------------------------- | ---------------- |
+| `SEAMLESS_CLAUDE_HOME` | Folder for the `.claude-<name>` profiles, state and cache | Your home folder |
+| `CLAUDE_CONFIG_DIR`    | The login the background agents use                       | `~/.claude`      |
+
+Use a `CLAUDE_CONFIG_DIR` that no other daemon or terminal uses.
+
+---
+
 <div align="center">
 
 # Seamless Claude Accounts for Paseo

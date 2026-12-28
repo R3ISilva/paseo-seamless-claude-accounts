@@ -17,6 +17,7 @@ import {
   switchAccount,
   type Preferences,
 } from "./shared/contracts.ts";
+import { jobsHome } from "./server/env.ts";
 import { Failover } from "./server/failover.ts";
 import { cacheFile, AccountService } from "./server/service.ts";
 import { pathsFor, Store } from "./server/store.ts";
@@ -54,7 +55,7 @@ function reloadAgent(binary: string, agentId: string): Promise<boolean> {
 }
 
 export default function contribute(server: PluginServerContext) {
-  const home = homedir();
+  const home = jobsHome(process.env, homedir());
   const binary = process.env.SEAMLESS_CLAUDE_BINARY ?? claudeBinary();
   const version = claudeVersion(binary);
   const identities = new IdentityReader({ version });
